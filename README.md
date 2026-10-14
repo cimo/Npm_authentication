@@ -30,24 +30,34 @@ import { Ca } from "@cimo/authentication/dist/src/Main";
 
 ...
 
-Ca.setCookieNameCustom("xxx-cookie"); // Support custom cookie name too.
+Ca.setCookieName("xxx_authentication");
+
+Ca.setValidatorBearer(async (token: string) => {
+    return token === "xxx" ? "identity" : "";
+});
+
+Ca.setValidatorBasic(async (username: string, password: string) => {
+    return username === "xxx" && password === "xxx" ? "identity" : "";
+});
 
 app.use(CookieParser());
 
 ...
 
 app.get("/login", (_, response: Express.Response) => {
-    Ca.writeCookie("xxx_authentication", response);
+    const token = Ca.writeCookie("identity", response);
 
     response.json({ stdout: "Token created." });
 });
 
 app.get("/profile", Ca.authenticationMiddleware, (_, response: Express.Response) => {
-    response.json({ stdout: "Authentication ok." });
+    const identity = Ca.readIdentity(response);
+
+    response.json({ stdout: `Authentication ok: ${identity}` });
 });
 
 app.get("/logout", Ca.authenticationMiddleware, (request: Express.Request, response: Express.Response) => {
-    Ca.deleteCookie("xxx_authentication", request, response);
+    Ca.deleteCookie(request, response);
 
     response.json({ stdout: "Token deleted." });
 });

@@ -4,101 +4,114 @@ import * as Crypto from "crypto";
 import * as model from "./Model.js";
 
 let cookieName = "";
-let cookieNameCustom = "";
-const cookieTokenList: string[] = [];
+let validatorBearer: model.TvalidatorBearer | null = null;
+let validatorBasic: model.TvalidatorBasic | null = null;
+const cookieTokenObject: Record<string, string> = {};
 
-export const setCookieNameCustom = (value: string): void => {
-    cookieNameCustom = value;
+const cookieTokenRead = (request: model.Irequest): string => {
+    const cookie = request.cookies[cookieName];
+
+    return cookie ? cookie : "";
 };
 
-export const writeCookie = (cookieNameValue: string, response: model.Iresponse): void => {
-    cookieName = cookieNameValue;
+const responseUnauthorized = (response: model.Iresponse, message: string): void => {
+    response.status(401).send({ response: { stdout: "", stderr: message } });
+};
 
+export const setCookieName = (value: string): void => {
+    cookieName = value;
+};
+
+export const setValidatorBearer = (callback: model.TvalidatorBearer): void => {
+    validatorBearer = callback;
+};
+
+export const setValidatorBasic = (callback: model.TvalidatorBasic): void => {
+    validatorBasic = callback;
+};
+
+export const writeCookie = (identity: string, response: model.Iresponse): string => {
     const tokenLength = 64;
 
     const token = Crypto.randomBytes(tokenLength).toString("hex");
 
-    cookieTokenList.push(token);
+    cookieTokenObject[token] = identity;
 
     response.cookie(cookieName, token, { httpOnly: true, secure: true });
+
+    return token;
 };
 
-export const deleteCookie = (cookieName: string, request: model.Irequest, response: model.Iresponse): void => {
-    const cookie = request.cookies[cookieName];
+export const deleteCookie = (request: model.Irequest, response: model.Iresponse): void => {
+    const cookieToken = cookieTokenRead(request);
 
-    if (cookie) {
-        for (let a = cookieTokenList.length - 1; a >= 0; a--) {
-            if (cookieTokenList[a] === cookie) {
-                cookieTokenList.splice(a, 1);
-            }
-        }
+    if (cookieToken !== "") {
+        delete cookieTokenObject[cookieToken];
 
         response.cookie(cookieName, "", { expires: new Date(0) });
     }
 };
 
-export const authenticationMiddleware = (request: model.Irequest, response: model.Iresponse, next: (error?: Error) => void): void => {
+export const readIdentity = (response: model.Iresponse): string => {
+    return response.locals["authenticationIdentity"] as string;
+};
+
+export const authenticationMiddleware = async (request: model.Irequest, response: model.Iresponse, next: (error?: Error) => void): Promise<void> => {
+    const cookieToken = cookieTokenRead(request);
     const authorization = request.headers["authorization"];
-    const cookie = request.cookies[cookieName];
-    const cookieCustom = cookieNameCustom ? request.headers[cookieNameCustom] : undefined;
 
-    let cookieCustomValue = "";
+    let identity = "";
 
-    if (typeof cookieCustom === "string") {
-        const requestCookieCustomSplit = cookieCustom.split(";")[0];
-
-        cookieCustomValue = requestCookieCustomSplit.includes("=") ? requestCookieCustomSplit.split("=")[1].trim() : requestCookieCustomSplit.trim();
-    }
-
-    const cookieValue = cookie || cookieCustomValue;
-
-    if (cookieValue) {
-        let isExists = false;
-
-        for (let a = 0; a < cookieTokenList.length; a++) {
-            const cookieToken = cookieTokenList[a];
-
-            if (cookieValue === cookieToken) {
-                isExists = true;
-
-                break;
-            }
-        }
-
-        if (!isExists) {
-            response.status(401).send({ response: { stdout: "", stderr: "Unauthorized cookie." } });
+    if (cookieToken !== "") {
+        if (!Object.hasOwn(cookieTokenObject, cookieToken)) {
+            responseUnauthorized(response, "Unauthorized cookie.");
 
             return;
         }
-    }
 
-    if (!authorization) {
-        if (!cookieValue) {
-            response.status(401).send({ response: { stdout: "", stderr: "Require authorization." } });
-
-            return;
-        }
+        identity = cookieTokenObject[cookieToken];
     } else if (typeof authorization === "string" && authorization.startsWith("Bearer ")) {
         const token = authorization.substring(7).trim();
 
-        if (!token) {
-            response.status(401).send({ response: { stdout: "", stderr: "Unauthorized bearer." } });
+        if (!validatorBearer || token === "") {
+            responseUnauthorized(response, "Unauthorized bearer.");
+
+            return;
+        }
+
+        identity = await validatorBearer(token);
+
+        if (identity === "") {
+            responseUnauthorized(response, "Unauthorized bearer.");
 
             return;
         }
     } else if (typeof authorization === "string" && authorization.startsWith("Basic ")) {
-        const credentialSplit = Buffer.from(authorization.split(" ")[1], "base64").toString().split(":");
+        const credential = Buffer.from(authorization.substring(6).trim(), "base64").toString();
+        const separatorIndex = credential.indexOf(":");
+        const username = separatorIndex === -1 ? "" : credential.substring(0, separatorIndex);
+        const password = separatorIndex === -1 ? "" : credential.substring(separatorIndex + 1);
 
-        if (credentialSplit.length < 2 || credentialSplit[0].trim() === "" || credentialSplit[1].trim() === "") {
-            response.status(401).send({ response: { stdout: "", stderr: "Unauthorized basic." } });
+        if (!validatorBasic || username === "" || password === "") {
+            responseUnauthorized(response, "Unauthorized basic.");
+
+            return;
+        }
+
+        identity = await validatorBasic(username, password);
+
+        if (identity === "") {
+            responseUnauthorized(response, "Unauthorized basic.");
 
             return;
         }
     } else {
-        response.status(401).send({ response: { stdout: "", stderr: "Require authorization." } });
+        responseUnauthorized(response, "Require authorization.");
 
         return;
     }
+
+    response.locals["authenticationIdentity"] = identity;
 
     next();
 };
