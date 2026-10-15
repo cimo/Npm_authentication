@@ -50,16 +50,28 @@ app.get("/login", (_, response: Express.Response) => {
     response.json({ stdout: "Token created." });
 });
 
+app.get("/verify", Ca.authenticationMiddleware, (request: Express.Request, response: Express.Response) => {
+    response.json({ stdout: "Identity updated." });
+});
+
 app.get("/profile", Ca.authenticationMiddleware, (_, response: Express.Response) => {
     const identity = Ca.readIdentity(response);
 
     response.json({ stdout: `Authentication ok: ${identity}` });
 });
 
+app.get("/session", Ca.authenticationMiddleware, Ca.identityMiddleware("xxx-session-id"), (_, response: Express.Response) => {
+    response.json({ stdout: "Identity ok." });
+});
+
 app.get("/logout", Ca.authenticationMiddleware, (request: Express.Request, response: Express.Response) => {
     Ca.deleteCookie(request, response);
 
     response.json({ stdout: "Token deleted." });
+});
+
+server.on("upgrade", (request: Http.IncomingMessage) => {
+    const isCookieValid = Ca.checkCookie(request.headers["cookie"]);
 });
 
 ...

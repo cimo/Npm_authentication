@@ -42,6 +42,18 @@ export const writeCookie = (identity: string, response: model.Iresponse): string
     return token;
 };
 
+export const writeIdentity = (request: model.Irequest, identity: string): string => {
+    const cookieToken = cookieTokenRead(request);
+
+    if (cookieToken === "" || !Object.hasOwn(cookieTokenObject, cookieToken)) {
+        return "";
+    }
+
+    cookieTokenObject[cookieToken] = identity;
+
+    return cookieToken;
+};
+
 export const deleteCookie = (request: model.Irequest, response: model.Iresponse): void => {
     const cookieToken = cookieTokenRead(request);
 
@@ -54,6 +66,27 @@ export const deleteCookie = (request: model.Irequest, response: model.Iresponse)
 
 export const readIdentity = (response: model.Iresponse): string => {
     return response.locals["authenticationIdentity"] as string;
+};
+
+export const checkCookie = (cookieHeader: string | undefined): boolean => {
+    if (typeof cookieHeader !== "string") {
+        return false;
+    }
+
+    const cookieList = cookieHeader.split(";");
+
+    for (let a = 0; a < cookieList.length; a++) {
+        const cookie = cookieList[a].trim();
+        const separatorIndex = cookie.indexOf("=");
+
+        if (separatorIndex !== -1 && cookie.substring(0, separatorIndex) === cookieName) {
+            const cookieToken = cookie.substring(separatorIndex + 1);
+
+            return cookieToken !== "" && Object.hasOwn(cookieTokenObject, cookieToken);
+        }
+    }
+
+    return false;
 };
 
 export const authenticationMiddleware = async (request: model.Irequest, response: model.Iresponse, next: (error?: Error) => void): Promise<void> => {
@@ -114,4 +147,18 @@ export const authenticationMiddleware = async (request: model.Irequest, response
     response.locals["authenticationIdentity"] = identity;
 
     next();
+};
+
+export const identityMiddleware = (headerName: string): model.Tmiddleware => {
+    return (request: model.Irequest, response: model.Iresponse, next: (error?: Error) => void): void => {
+        const value = request.headers[headerName];
+
+        if (typeof value !== "string" || value === "" || value !== readIdentity(response)) {
+            responseUnauthorized(response, "Unauthorized identity.");
+
+            return;
+        }
+
+        next();
+    };
 };

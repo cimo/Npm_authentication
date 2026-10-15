@@ -17,3 +17,5 @@ export interface Iresponse {
 export type TvalidatorBearer = (token: string) => Promise<string>;
 
 export type TvalidatorBasic = (username: string, password: string) => Promise<string>;
+
+export type Tmiddleware = (request: Irequest, response: Iresponse, next: (error?: Error) => void) => void;
